@@ -67,8 +67,8 @@
     </ul>
     <Hint>
       {t(
-        `Новости кошка рассказывает между делом: первую — вскоре после выбора темы, дальше раз в 1–3 часа за компьютером. В будни с 9 до 18 — только ${work}. Не терпится — «Расскажи новость» в меню кошки.`,
-        `The cat tells the news in passing: the first story soon after you pick a topic, then once every 1–3 hours at the computer. On weekdays from 9 to 18, only ${work}. Can't wait? "Tell me the news" in the cat's menu.`,
+        `Первая новость появится вскоре после выбора темы, дальше раз в 1–3 часа за компьютером. В будни с 9 до 18 звучат только ${work}. Можно попросить новость через меню питомца.`,
+        `The first story appears soon after you pick a topic, then once every 1–3 hours at the computer. On weekdays from 9 to 18, only ${work}. You can request a story from the pet menu.`,
       )}
     </Hint>
     <Hint>

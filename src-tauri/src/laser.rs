@@ -26,7 +26,7 @@ use crate::world::Rect;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Сколько держать Ctrl в одиночку, чтобы зажглась точка.
 pub const HOLD: Duration = Duration::from_millis(400);
@@ -174,6 +174,22 @@ static STICKY: AtomicBool = AtomicBool::new(false);
 /// Попросили погасить: поток гасит и ждёт, пока отпустят Ctrl.
 static OFF: AtomicBool = AtomicBool::new(false);
 
+/// Draw a seed for Penny while sharing the pointer trigger and position events.
+static POINTER_TREAT: AtomicBool = AtomicBool::new(false);
+
+pub fn set_pointer_treat(app: &AppHandle, enabled: bool) {
+    if POINTER_TREAT.swap(enabled, Ordering::Relaxed) != enabled {
+        if let Err(err) = app.emit_to("laser", "pointer-treat", enabled) {
+            eprintln!("pointer-treat: {err}");
+        }
+    }
+}
+
+#[tauri::command]
+pub fn pointer_treat() -> bool {
+    POINTER_TREAT.load(Ordering::Relaxed)
+}
+
 /// Окно размером `side` логических пикселей: прозрачное, поверх всех, спрятанное, мышь насквозь.
 /// Фокус не берёт: показывает и двигает его этот модуль через WinAPI без активации.
 fn build_window(app: &AppHandle, label: &str, side: f64) -> tauri::Result<WebviewWindow> {
@@ -272,7 +288,6 @@ mod sys {
     use std::mem::{size_of, zeroed};
     use std::ptr::null_mut;
     use std::sync::OnceLock;
-    use tauri::Emitter;
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
         BitBlt, ClientToScreen, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC, GetMonitorInfoW,

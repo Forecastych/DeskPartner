@@ -1137,9 +1137,14 @@ export const BOWL_X = SIZE - BOWL[0].length;
 
 /** Кадр окна миски: пустая или с горкой корма по числу порций. */
 export function bowlFrame(portions: number): Frame {
+  return dishFrame(BOWL, portions);
+}
+
+export function dishFrame(dish: Part, portions: number): Frame {
   const pile = portions <= 0 ? null : PILES[portions === 1 ? 0 : portions <= 3 ? 1 : 2];
-  const bowl: [Part, number, number] = [BOWL, BOWL_X, SIZE - BOWL.length];
-  return pile ? compose([pile, BOWL_X, SIZE - BOWL.length - pile.length], bowl) : compose(bowl);
+  const top = SIZE - dish.length;
+  const bowl: [Part, number, number] = [dish, BOWL_X, top];
+  return pile ? compose([pile, BOWL_X, top - pile.length], bowl) : compose(bowl);
 }
 
 /** Левый столбец миски в кадре кошки; null — миски в кадре нет. */

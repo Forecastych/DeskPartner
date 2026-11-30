@@ -42,6 +42,17 @@ describe('настройки', () => {
     expect(parse(JSON.stringify({ breed: 3 })).breed).toBe('tabby');
   });
 
+  it('старый профиль остаётся кошачьим, настройки Пенни сохраняются при смене питомца', () => {
+    const cat = parse(JSON.stringify({ name: 'Мурка', breed: 'calico', form: 'teen', spriteScale: 150 }));
+    expect(cat).toMatchObject({ pet: 'cat', pennyHammock: false, pennyStash: true, pennyPlay: 'manual', pennyCursor: false });
+    const penny = parse(serialize({ ...cat, pet: 'penny', pennyBowl: false, pennyHammock: true, pennyPlay: 'rare', pennyCursor: true }));
+    expect(penny).toMatchObject({ pet: 'penny', pennyBowl: false, pennyHammock: true, pennyPlay: 'rare', pennyCursor: true, name: 'Мурка', breed: 'calico' });
+    expect(parse(serialize({ ...penny, pet: 'cat' }))).toEqual({
+      ...cat, pennyBowl: false, pennyHammock: true, pennyPlay: 'rare', pennyCursor: true,
+    });
+    expect(parse('{"pet":"bad","pennyPlay":"bad"}')).toEqual(defaults());
+  });
+
   it('длина фокуса: по умолчанию 25, у старых настроек — тоже; мусор — 25, лишнее — в пределы', () => {
     expect(defaults().focusMin).toBe(25);
     expect(parse(JSON.stringify({ feeder: true })).focusMin).toBe(25);

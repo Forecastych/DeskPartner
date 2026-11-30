@@ -4,7 +4,7 @@
   import BreedPreview from './BreedPreview.svelte';
   import { breedName, temper } from './lib/breed';
   import { t } from './lib/i18n';
-  import { ANIME_TITLES_MAX, BREEDS, CHATTER, HUNTER_AREAS, MODES, NAME_MAX, TOPICS, suggestName, topicName, type Chatter, type HunterArea, type Mode, type Settings, type Topic } from './lib/settings';
+  import { ANIME_TITLES_MAX, BREEDS, CHATTER, HUNTER_AREAS, MODES, NAME_MAX, PENNY_PLAY, TOPICS, suggestName, topicName, type Chatter, type HunterArea, type Mode, type PennyPlay, type Settings, type Topic } from './lib/settings';
   import { Button, Check, Group, Hint, Radio, TextInput } from './ui';
 
   interface Props {
@@ -12,11 +12,12 @@
     /** 'pet' — питомец и темы, 'toggles' — галочки, режим и разговорчивость. */
     part: 'pet' | 'toggles';
     disabled?: boolean;
+    onedit?: () => void;
     /** Мастер: приписки «потом можно поменять в настройках» — в самих настройках они лишние. */
     wizard?: boolean;
   }
 
-  let { settings = $bindable(), part, disabled = false, wizard = false }: Props = $props();
+  let { settings = $bindable(), part, disabled = false, wizard = false, onedit }: Props = $props();
 
   const MODE_TEXT: Record<Mode, [string, string]> = {
     calm: [t('Спокойный', 'Calm'), t('живёт рядом и не мешает', 'stays close and never gets in the way')],
@@ -37,6 +38,12 @@
     sometimes: [t('Иногда', 'Sometimes'), t('облачко раз в 10–30 минут', 'a bubble every 10–30 minutes')],
     often: [t('Часто', 'Often'), t('заговаривает чаще', 'talks more often')],
   };
+  const PLAY_TEXT: Record<PennyPlay, string> = {
+    manual: t('Только вручную', 'Manual only'),
+    rare: t('Редко', 'Rarely'),
+    sometimes: t('Иногда', 'Sometimes'),
+  };
+
   // Собака и дракон видны заранее, чтобы было понятно: кошка не единственная навсегда
   const PETS = [
     { id: 'cat', name: t('Кошка', 'Cat'), ready: true },
@@ -51,46 +58,54 @@
 </script>
 
 {#if part === 'pet'}
-  <Group legend={t('Питомец', 'Pet')}>
-    <div class="pets">
-      {#each PETS as p}
-        <Radio
-          variant="card"
-          name="pet"
-          value={p.id as Settings['pet']}
-          bind:group={settings.pet}
-          disabled={!p.ready || disabled}
-          hint={p.ready ? undefined : t('скоро', 'soon')}
-        >
-          {p.name}
-        </Radio>
-      {/each}
-    </div>
-  </Group>
+  {#if wizard}
+    <Group legend={t('Питомец', 'Pet')}>
+      <div class="pets">
+        {#each PETS as p}
+          <Radio
+            variant="card"
+            name="pet"
+            value={p.id as Settings['pet']}
+            bind:group={settings.pet}
+            disabled={!p.ready || disabled}
+            hint={p.ready ? undefined : t('скоро', 'soon')}
+          >
+            {p.name}
+          </Radio>
+        {/each}
+      </div>
+    </Group>
+  {/if}
 
-  <!-- окрас вместе с характером: в карточке — как она выглядит, под рядом — какая она -->
-  <Group legend={t('Окрас', 'Coat')}>
-    <div class="coats">
-      {#each BREEDS as b}
-        <Radio variant="card" name="breed" value={b} bind:group={settings.breed} {disabled}>
-          <BreedPreview breed={b} />
-          <span class="ui-sr">{breedName(b)}</span>
-        </Radio>
-      {/each}
-    </div>
-    <Hint><b>{breedName(settings.breed)}</b> — {temper(settings.breed)}</Hint>
-  </Group>
+  {#if settings.pet === 'cat'}
+    <!-- окрас вместе с характером: в карточке — как она выглядит, под рядом — какая она -->
+    <Group legend={t('Окрас', 'Coat')}>
+      <div class="coats">
+        {#each BREEDS as b}
+          <Radio variant="card" name="breed" value={b} bind:group={settings.breed} {disabled}>
+            <BreedPreview breed={b} />
+            <span class="ui-sr">{breedName(b)}</span>
+          </Radio>
+        {/each}
+      </div>
+      <Hint><b>{breedName(settings.breed)}</b> — {temper(settings.breed)}</Hint>
+    </Group>
 
-  <TextInput id="name" label={t('Как зовут', 'Name')} bind:value={settings.name} maxlength={NAME_MAX} spellcheck="false" autocomplete="off" {disabled}>
-    <Button onclick={() => (settings.name = suggestName(Math.random, settings.name))} {disabled}>{t('Другое', 'Another')}</Button>
-  </TextInput>
-  {#if !settings.name.trim()}
-    <Hint>
-      {t(
-        'Без имени питомец обойдётся, но с ним веселее: имя будет в меню и в облачках.',
-        "Your pet can live without a name, but it's more fun with one: it shows up in the menu and speech bubbles.",
-      )}
-    </Hint>
+    <TextInput id="name" label={t('Как зовут', 'Name')} bind:value={settings.name} maxlength={NAME_MAX} spellcheck="false" autocomplete="off" {disabled}>
+      <Button onclick={() => {
+        settings.name = suggestName(Math.random, settings.name);
+        onedit?.();
+      }} {disabled}>{t('Другое', 'Another')}</Button>
+    </TextInput>
+    {#if !settings.name.trim()}
+      <Hint>
+        {t(
+          'Без имени питомец обойдётся, но с ним веселее: имя будет в меню и в облачках.',
+          "Your pet can live without a name, but it's more fun with one: it shows up in the menu and speech bubbles.",
+        )}
+      </Hint>
+    {/if}
+
   {/if}
 
   <Group legend={t('О чём рассказывать факты', 'Topics for fun facts')}>
@@ -224,76 +239,107 @@
       {t('Проверять обновления', 'Check for updates')}
     </Check>
 
-    <Check bind:checked={settings.feeder} hint={t('Насыпал порций — кошка ест сама, когда проголодается.', 'Fill it up and the cat eats on her own when she gets hungry.')} {disabled}>
-      {t('Кормушка', 'Feeder')}
-    </Check>
-
-    <Check
-      bind:checked={settings.bed}
-      hint={t(
-        'Лежак на полу — кошка чаще спит в нём. Его, как и миску, можно перетащить мышью.',
-        'A bed on the floor: the cat sleeps in it more often. You can drag it with the mouse, like the bowl.',
-      )}
-      {disabled}
-    >
-      {t('Лежак', 'Bed')}
-    </Check>
-
-    <Check
-      bind:checked={settings.litter}
-      hint={t(
-        'Лоток на полу — кошка иногда наведывается в него. ПКМ по лотку — убрать или поменять, а таскать его можно мышью.',
-        'A litter box on the floor: the cat visits it now and then. Right-click it to scoop or change it; drag it with the mouse.',
-      )}
-      {disabled}
-    >
-      {t('Лоток', 'Litter box')}
-    </Check>
-
     <Check bind:checked={settings.hideFromCapture} hint={t('Питомца не видно на скриншотах и стримах.', "Your pet won't show up in screenshots or streams.")} {disabled}>
       {t('Прятать от записи экрана', 'Hide from screen capture')}
     </Check>
 
-    <Check
-      bind:checked={settings.hunter}
-      hint={t(
-        'Иногда по экрану пробегает мышь, кошка гонится за ней 2–4 минуты; на резких разворотах её заносит. Мышь всегда убегает.',
-        'Now and then a mouse runs across the screen and the cat chases it for 2–4 minutes, skidding on sharp turns. The mouse always gets away.',
-      )}
-      {disabled}
-    >
-      {t('Охотник', 'Hunter')}
-    </Check>
+    {#if settings.pet === 'cat'}
+      <Check bind:checked={settings.feeder} hint={t('Насыпал порций — кошка ест сама, когда проголодается.', 'Fill it up and the cat eats on her own when she gets hungry.')} {disabled}>
+        {t('Кормушка', 'Feeder')}
+      </Check>
 
-    {#if settings.hunter}
-      <div class="sub">
-        {#each HUNTER_AREAS as a}
-          <Radio name="hunterArea" value={a} bind:group={settings.hunterArea} hint={AREA_TEXT[a][1]} {disabled}>
-            {AREA_TEXT[a][0]}
-          </Radio>
-        {/each}
-      </div>
+      <Check
+        bind:checked={settings.bed}
+        hint={t(
+          'Лежак на полу — кошка чаще спит в нём. Его, как и миску, можно перетащить мышью.',
+          'A bed on the floor: the cat sleeps in it more often. You can drag it with the mouse, like the bowl.',
+        )}
+        {disabled}
+      >
+        {t('Лежак', 'Bed')}
+      </Check>
+
+      <Check
+        bind:checked={settings.litter}
+        hint={t(
+          'Лоток на полу — кошка иногда наведывается в него. ПКМ по лотку — убрать или поменять, а таскать его можно мышью.',
+          'A litter box on the floor: the cat visits it now and then. Right-click it to scoop or change it; drag it with the mouse.',
+        )}
+        {disabled}
+      >
+        {t('Лоток', 'Litter box')}
+      </Check>
+
+      <Check
+        bind:checked={settings.hunter}
+        hint={t(
+          'Иногда по экрану пробегает мышь, кошка гонится за ней 2–4 минуты; на резких разворотах её заносит. Мышь всегда убегает.',
+          'Now and then a mouse runs across the screen and the cat chases it for 2–4 minutes, skidding on sharp turns. The mouse always gets away.',
+        )}
+        {disabled}
+      >
+        {t('Охотник', 'Hunter')}
+      </Check>
+
+      {#if settings.hunter}
+        <div class="sub">
+          {#each HUNTER_AREAS as a}
+            <Radio name="hunterArea" value={a} bind:group={settings.hunterArea} hint={AREA_TEXT[a][1]} {disabled}>
+              {AREA_TEXT[a][0]}
+            </Radio>
+          {/each}
+        </div>
+      {/if}
+
+      <Check
+        bind:checked={settings.yarn}
+        hint={t(
+          'Раз в час-два кошка выносит из-за края экрана клубок и пару минут катает его по панели задач, а потом укатывает обратно.',
+          'Every hour or two the cat brings a ball of yarn from off screen, rolls it along the taskbar for a couple of minutes, then rolls it back.',
+        )}
+        {disabled}
+      >
+        {t('Клубок', 'Yarn')}
+      </Check>
     {/if}
-
-    <Check
-      bind:checked={settings.yarn}
-      hint={t(
-        'Раз в час-два кошка выносит из-за края экрана клубок и пару минут катает его по панели задач, а потом укатывает обратно.',
-        'Every hour or two the cat brings a ball of yarn from off screen, rolls it along the taskbar for a couple of minutes, then rolls it back.',
-      )}
-      {disabled}
-    >
-      {t('Клубок', 'Yarn')}
-    </Check>
   </div>
 
-  <Group legend={t('Режим', 'Mode')}>
-    {#each MODES as m}
-      <Radio name="mode" value={m} bind:group={settings.mode} hint={MODE_TEXT[m][1]} {disabled}>
-        {MODE_TEXT[m][0]}
-      </Radio>
-    {/each}
-  </Group>
+  {#if settings.pet === 'cat'}
+    <Group legend={t('Режим', 'Mode')}>
+      {#each MODES as m}
+        <Radio name="mode" value={m} bind:group={settings.mode} hint={MODE_TEXT[m][1]} {disabled}>
+          {MODE_TEXT[m][0]}
+        </Radio>
+      {/each}
+    </Group>
+
+  {:else}
+    <Group legend={t('Обустройство', 'Furnishings')}>
+      <Check bind:checked={settings.pennyBowl} {disabled}>{t('Миска Пенни', 'Penny’s bowl')}</Check>
+      <Check bind:checked={settings.pennyBottle} {disabled}>{t('Поилка', 'Water bottle')}</Check>
+      <Check bind:checked={settings.pennyHouse} {disabled}>{t('Домик', 'Hideout')}</Check>
+      <Check bind:checked={settings.pennyHammock} {disabled}>{t('Гамачок', 'Hammock')}</Check>
+    </Group>
+
+    <Group legend={t('Как часто Пенни сама начинает играть', 'How often Penny starts playing')}>
+      {#each PENNY_PLAY as play}
+        <Radio name="pennyPlay" value={play} bind:group={settings.pennyPlay} {disabled}>{PLAY_TEXT[play]}</Radio>
+      {/each}
+    </Group>
+
+    <Check bind:checked={settings.pennyStash} {disabled}
+      hint={t('Пенни иногда относит лакомства в нычку.', 'Penny sometimes takes treats to her stash.')}>
+      {t('Прятать лакомства', 'Stash treats')}
+    </Check>
+    <Check bind:checked={settings.pennyNibble} {disabled}
+      hint={t('Пенни иногда сама устраивает шуточный укус.', 'Penny occasionally gives a playful nibble on her own.')}>
+      {t('Шуточные укусы', 'Playful nibbles')}
+    </Check>
+    <Check bind:checked={settings.pennyCursor} {disabled}
+      hint={t('Редкая шалость или месть. Два клика сразу освобождают курсор.', 'A rare prank or payback. Click twice to get the cursor back.')}>
+      {t('Пенни уносит курсор', 'Penny can steal the cursor')}
+    </Check>
+  {/if}
 
   <Group legend={t('Разговорчивость', 'Chattiness')}>
     {#each CHATTER as c}

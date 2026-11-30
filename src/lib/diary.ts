@@ -15,6 +15,7 @@
 
 import { count, lang, pick, plural, t, type Lang } from './i18n';
 import { kindOf } from './revenge';
+import type { Pet } from './settings';
 import { COUNTERS, type Counter, MAX_STEP_MS, type Stats } from './stats';
 
 const MIN = 60_000;
@@ -58,6 +59,11 @@ export interface Facts {
   desk: number;
   /** Дольше всего — в этой программе (уже проверенное имя). */
   app?: string;
+  /** Новые метрики: undefined у старых записей, не подменять нулём. */
+  keys?: number;
+  mouseMm?: number;
+  focuses?: number;
+  together?: number;
   sleep: number;
   naps: number;
   woken: number;
@@ -220,6 +226,7 @@ function topApp(apps: Record<string, number>): string | undefined {
 export function facts(d: Day, s: Stats): Facts {
   const f = { day: d.key, desk: d.desk, sleep: d.sleep, potty: d.potty } as Facts;
   for (const k of FROM_STATS) f[k] = Math.max(0, num(s[k]) - (d.base[k] ?? 0));
+  for (const k of ['keys', 'mouseMm', 'focuses', 'together'] as const) f[k] = Math.max(0, num(s[k]) - (d.base[k] ?? 0));
   const app = topApp(d.apps);
   if (app) f.app = app;
   return f;
@@ -240,6 +247,9 @@ export function clean(o: unknown): Facts | null {
   if (typeof r.day !== 'string' || !DAY_RE.test(r.day)) return null;
   const f = { day: r.day } as Facts;
   for (const k of NUMS) f[k] = num(r[k]);
+  // Старые записи не содержат этих метрик: отсутствие остаётся неизвестным, а не нулём.
+  for (const k of ['keys', 'mouseMm', 'focuses', 'together'] as const)
+    if (typeof r[k] === 'number' && Number.isFinite(r[k]) && Number(r[k]) >= 0) f[k] = num(r[k]);
   const app = programName(r.app);
   if (app) f.app = app;
   return f;
@@ -313,7 +323,7 @@ const mice = (n: number): string => count(n, ['мышь', 'мыши', 'мыше�
 // ---- Шаблоны -----------------------------------------------------------------------------------
 // Каждый шаблон — ровно одно предложение. Кошка — она, человек — «человек» / «my human».
 
-type Line = (f: Facts) => string;
+type Line = (f: Facts, pet: Pet) => string;
 type Table = Record<Lang, Line[]>;
 
 const DESK_APP: Table = {
@@ -339,7 +349,7 @@ const DESK_APP: Table = {
 
 const DESK: Table = {
   ru: [
-    (f) => `Человек ${span(f.desk)} сидел за компом, чем занимался — не моё кошачье дело.`,
+    (f, pet) => `Человек ${span(f.desk)} сидел за компом, чем занимался — ${pet === 'penny' ? 'не моё дело' : 'не моё кошачье дело'}.`,
     (f) => `${cap(span(f.desk))} человек смотрел в экран, а я смотрела на человека.`,
     (f) => `Человек провёл за компом ${span(f.desk)}, и я всё это время была рядом.`,
     (f) => `Сегодня ${span(f.desk)} за компом, я считала каждую минуту.`,
@@ -422,6 +432,17 @@ const REVENGE_MISS: Table = {
   ],
 };
 
+const CURSOR_PAYBACK: Table = {
+  ru: [
+    () => 'Утащила курсор, пусть человек тоже за мной побегает.',
+    (f) => `Курсор уносила ${times(f.revenges)}, пусть теперь попробуют меня догнать.`,
+  ],
+  en: [
+    () => 'I ran off with the cursor, let my human chase me for once.',
+    (f) => `I stole the cursor ${times(f.revenges)}, let's see my human catch me.`,
+  ],
+};
+
 const WOKEN_SLEPT: Table = {
   ru: [
     (f) => `Спала ${span(f.sleep)}, но меня будили ${times(f.woken)}, это не сон, а издевательство.`,
@@ -458,7 +479,7 @@ const SLEPT: Table = {
     (f) => `Поспала ${span(f.sleep)}, могла бы и больше.`,
     (f) => `Никто не мешал спать целых ${span(f.sleep)}, красота.`,
     (f) => `Проспала ${span(f.sleep)} и, кажется, пропустила всё самое скучное.`,
-    (f) => `Спала ${span(f.sleep)}, снились мыши.`,
+    (f, pet) => `Спала ${span(f.sleep)}, снились ${pet === 'penny' ? 'семечки' : 'мыши'}.`,
     (f) => `Задремала на ${span(f.sleep)} и ни о чём не жалею.`,
   ],
   en: [
@@ -466,7 +487,7 @@ const SLEPT: Table = {
     (f) => `I napped for ${span(f.sleep)}, could have been more.`,
     (f) => `Nobody bothered me for a whole ${span(f.sleep)} of sleep, lovely.`,
     (f) => `I slept ${span(f.sleep)} and seem to have missed all the boring parts.`,
-    (f) => `I slept for ${span(f.sleep)} and dreamed of mice.`,
+    (f, pet) => `I slept for ${span(f.sleep)} and dreamed of ${pet === 'penny' ? 'seeds' : 'mice'}.`,
     (f) => `Dozed off for ${span(f.sleep)} and regret nothing.`,
   ],
 };
@@ -523,14 +544,14 @@ const RUNAWAY: Table = {
 const PETTED: Table = {
   ru: [
     (f) => `Гладили ${times(f.petted)}, я разрешила.`,
-    (f) => `Меня погладили ${times(f.petted)}, мурчала из вежливости.`,
+    (f, pet) => `Меня погладили ${times(f.petted)}, ${pet === 'penny' ? 'мне понравилось' : 'мурчала из вежливости'}.`,
     (f) => `Гладили ${times(f.petted)}, это приемлемо.`,
     (f) => `${cap(times(f.petted))} гладили, человек ещё не безнадёжен.`,
     (f) => `Погладили ${times(f.petted)}, можно было и побольше.`,
   ],
   en: [
     (f) => `I was petted ${times(f.petted)}, I allowed it.`,
-    (f) => `They petted me ${times(f.petted)}, I purred out of politeness.`,
+    (f, pet) => `They petted me ${times(f.petted)}, ${pet === 'penny' ? 'I liked it' : 'I purred out of politeness'}.`,
     (f) => `Petted ${times(f.petted)}, that is acceptable.`,
     (f) => `Petted ${times(f.petted)}, so my human is not hopeless yet.`,
     (f) => `Petted ${times(f.petted)}, there could have been more.`,
@@ -584,6 +605,17 @@ const YARN: Table = {
   ],
 };
 
+const PAPER: Table = {
+  ru: [
+    (f) => `Катала бумажный шарик ${times(f.yarns)}, люблю, когда шуршит.`,
+    () => 'Бумажный шарик укатился, а я побежала следом.',
+  ],
+  en: [
+    (f) => `I rolled the paper ball ${times(f.yarns)}, I love the rustle.`,
+    () => 'The paper ball rolled away, so I ran after it.',
+  ],
+};
+
 const CAUGHT: Table = {
   ru: [
     (f) => `Охота удалась: поймала ${f.caught} из ${f.mice}.`,
@@ -626,6 +658,17 @@ const LASER: Table = {
     (f) => `The red dot showed up ${times(f.lasers)}, I almost caught it.`,
     () => 'The red dot is my enemy, today was a draw.',
     (f) => `I hunted the laser ${times(f.lasers)}, my paws are buzzing.`,
+  ],
+};
+
+const POINTER_TREAT: Table = {
+  ru: [
+    () => 'За семечком на курсоре пришлось побегать.',
+    (f) => `Гонялась за семечком ${times(f.lasers)}, лапы гудят.`,
+  ],
+  en: [
+    () => 'I had to run after the seed on the pointer.',
+    (f) => `I chased the seed ${times(f.lasers)}, my paws are buzzing.`,
   ],
 };
 
@@ -710,30 +753,33 @@ const FILLER: Table = {
 };
 
 /** Темы записи по порядку рассказа: чем больше вес, тем вероятнее попадёт в запись. */
-function topics(f: Facts): [number, Table][] {
+function topics(f: Facts, pet: Pet): [number, Table][] {
   const long = f.desk >= DESK_LONG_MS;
+  const penny = pet === 'penny';
+  const puddles = !penny && f.puddles > 0;
+  const payback = puddles ? (f.woken > 0 ? PUDDLE_WOKEN : PUDDLE) : f.revenges > 0 ? (penny ? CURSOR_PAYBACK : REVENGE_MISS) : null;
   const out: [number, Table | null][] = [
-    [10, f.runaways > 0 ? RUNAWAY : null],
-    [9, f.puddles > 0 ? (f.woken > 0 ? PUDDLE_WOKEN : PUDDLE) : f.revenges > 0 ? REVENGE_MISS : null],
+    [10, !penny && f.runaways > 0 ? RUNAWAY : null],
+    [9, payback],
     // будили и есть лужа — про это уже сказано в мести
-    [6, f.woken > 0 ? (f.puddles > 0 ? null : f.sleep >= SLEEP_MIN_MS ? WOKEN_SLEPT : WOKEN) : f.sleep >= SLEEP_MIN_MS ? SLEPT : null],
+    [6, f.woken > 0 ? (puddles ? null : f.sleep >= SLEEP_MIN_MS ? WOKEN_SLEPT : WOKEN) : f.sleep >= SLEEP_MIN_MS ? SLEPT : null],
     [8, f.cakes > 0 ? CAKE : null],
     [5, f.fed > 0 ? FED : long ? NOT_FED : null],
     [5, f.petted > 0 ? PETTED : long ? NOT_PETTED : null],
     [3, f.carried > 0 ? CARRIED : null],
-    [6, f.caught > 0 ? CAUGHT : f.mice > 0 ? MISSED : null],
-    [4, f.yarns > 0 ? YARN : null],
-    [4, f.lasers > 0 ? LASER : null],
-    [3, f.potty > 0 ? POTTY : null],
+    [6, penny ? null : f.caught > 0 ? CAUGHT : f.mice > 0 ? MISSED : null],
+    [4, f.yarns > 0 ? (penny ? PAPER : YARN) : null],
+    [4, f.lasers > 0 ? (penny ? POINTER_TREAT : LASER) : null],
+    [3, !penny && f.potty > 0 ? POTTY : null],
     [6, f.films > 0 ? FILM : null],
     [4, f.calls > 0 ? CALLS : null],
   ];
   return out.filter((e): e is [number, Table] => e[1] !== null);
 }
 
-function one(table: Table, f: Facts, rnd: () => number): string {
+function one(table: Table, f: Facts, rnd: () => number, pet: Pet): string {
   const lines = pick(table);
-  return lines[Math.floor(rnd() * lines.length) % lines.length](f);
+  return lines[Math.floor(rnd() * lines.length) % lines.length](f, pet);
 }
 
 /**
@@ -741,14 +787,14 @@ function one(table: Table, f: Facts, rnd: () => number): string {
  * дальше одна-две самые интересные темы дня, иногда ленивая концовка. `rnd` — seed(f.day),
  * чтобы одна дата всегда давала одну и ту же запись.
  */
-export function write(f: Facts, rnd: () => number = seed(f.day)): string {
+export function write(f: Facts, rnd: () => number = seed(f.day), pet: Pet = 'cat'): string {
   const opening = f.desk >= DESK_MIN_MS ? (f.app ? DESK_APP : DESK) : DESK_NONE;
-  const all = topics(f);
+  const all = topics(f, pet);
   // вес + случай: интересное чаще, но не всегда одно и то же
   const ranked = all.map(([w, table], i) => ({ i, table, score: w + rnd() * 4 })).sort((a, b) => b.score - a.score);
   const chosen = ranked.slice(0, rnd() < 0.5 ? 1 : 2).sort((a, b) => a.i - b.i);
-  const lines = [one(opening, f, rnd), ...chosen.map((c) => one(c.table, f, rnd))];
-  if (lines.length < 2 || rnd() < 0.3) lines.push(one(FILLER, f, rnd));
+  const lines = [one(opening, f, rnd, pet), ...chosen.map((c) => one(c.table, f, rnd, pet))];
+  if (lines.length < 2 || rnd() < 0.3) lines.push(one(FILLER, f, rnd, pet));
   return lines.join(' ');
 }
 

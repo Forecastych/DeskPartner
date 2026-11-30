@@ -103,6 +103,25 @@ describe('say', () => {
     expect(texts('Мурка')).toContain('Мяу! Это я, Мурка.');
   });
 
+  it('uses Penny’s own lines at work, at rest and when hungry in both languages', () => {
+    try {
+      for (const lang of ['ru', 'en'] as const) {
+        setLang(lang);
+        const lines = (now: Date, hungry = false) => Array.from({ length: 40 }, (_, i) =>
+          say(due(now), moment(now, { pet: 'penny', name: 'Penny', hungry }), 'sometimes', () => i / 40)[1]!.text);
+        const work = lines(TUE);
+        const rest = lines(SAT);
+        const hunger = lines(SAT, true);
+        expect(work).toContain(lang === 'ru' ? 'Тихонько сижу. Не отвлекаю.' : "I'll sit quietly. Won't distract you.");
+        expect(rest).toContain(lang === 'ru' ? 'Мой фирменный рататуй пока из одних семечек.' : 'So far my signature ratatouille is made entirely of seeds.');
+        expect(hunger).toContain(lang === 'ru' ? 'Пи-пи… Миска пустая.' : 'Squeak… The bowl is empty.');
+        expect([...work, ...rest, ...hunger].join(' ')).not.toMatch(/мур|мяу|purr|meow/i);
+      }
+    } finally {
+      setLang('ru');
+    }
+  });
+
   it('does not repeat the last line', () => {
     let t = due(SAT);
     let prev = '';

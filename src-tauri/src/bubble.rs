@@ -24,6 +24,7 @@ struct Text {
     vote: bool,
     /// Надпись кнопки-действия под текстом («Лазер» после помодоро); нет — кнопки нет.
     act: Option<String>,
+    action_id: Option<String>,
     /// Вышел патч или серия: вместо голоса — «Глянем» (открыть ссылку) и «Мимо».
     link: bool,
 }
@@ -72,7 +73,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
 /// `vote` — это новость, под ней кнопки лайк/диз; `link` — патч или серия, под ними «Глянем»/«Мимо»;
 /// `act` — надпись кнопки-действия под текстом.
 #[tauri::command]
-pub async fn say(app: AppHandle, text: String, x: i32, top: i32, vote: Option<bool>, link: Option<bool>, act: Option<String>) -> Result<(), String> {
+pub async fn say(app: AppHandle, text: String, x: i32, top: i32, vote: Option<bool>, link: Option<bool>, act: Option<String>, action_id: Option<String>) -> Result<(), String> {
     let w = window(&app)?;
     let hwnd = sys::hwnd(&w)?;
     let gen = {
@@ -87,7 +88,7 @@ pub async fn say(app: AppHandle, text: String, x: i32, top: i32, vote: Option<bo
     };
     let vote = vote.unwrap_or(false);
     let link = link.unwrap_or(false);
-    w.emit_to(LABEL, "bubble-text", Text { gen, text, vote, link, act }).map_err(|e| e.to_string())
+    w.emit_to(LABEL, "bubble-text", Text { gen, text, vote, link, act, action_id }).map_err(|e| e.to_string())
 }
 
 /// Окно облачка измерило себя: `width`×`height` — физические пиксели. Ставим и показываем.

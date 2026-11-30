@@ -167,5 +167,5 @@ export function menuEntry(p: Pomodoro | null, now: number, minutes: number = FOC
     const m = minutesLeft(p, now);
     return { id: 'focus', text: focusText(), hint: t(`перерыв: ещё ${m} мин`, `break: ${m} min left`), slider };
   }
-  return { id: 'focus', text: focusText(), hint: t('кошка поспит на таймере', 'the cat naps on a timer'), slider };
+  return { id: 'focus', text: focusText(), hint: t('поспит, пока идёт таймер', 'she’ll nap while the timer runs'), slider };
 }

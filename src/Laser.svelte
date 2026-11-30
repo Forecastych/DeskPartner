@@ -1,14 +1,37 @@
-<!-- Лазерная точка. Окно ходит за курсором (двигает Rust, laser.rs), здесь только рисунок:
-     почти белое ядро, красное свечение и лёгкое мерцание. Без скриптов — один CSS, чтобы
-     точка ничего не стоила, пока стоит на месте. -->
+<!-- Окно указки следует за курсором через laser.rs. Здесь рисуется точка или семечка. -->
 
 <script lang="ts">
-  // скрипта нет: блок нужен, чтобы у компонента был тип для main.ts
+  import { invoke } from '@tauri-apps/api/core';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { onMount } from 'svelte';
+
+  let treat = $state(false);
+
+  onMount(() => {
+    let active = true;
+    let received = false;
+    const subscription = getCurrentWindow().listen<boolean>('pointer-treat', ({ payload }) => {
+      if (!active) return;
+      received = true;
+      treat = payload;
+    });
+    subscription.then(() => invoke<boolean>('pointer_treat')).then((initial) => {
+      if (active && !received) treat = initial;
+    }).catch(console.error);
+    return () => {
+      active = false;
+      void subscription.then((unlisten) => unlisten(), () => {});
+    };
+  });
 </script>
 
 <div class="dot">
-  <div class="glow"></div>
-  <div class="core"></div>
+  {#if treat}
+    <div class="seed"></div>
+  {:else}
+    <div class="glow"></div>
+    <div class="core"></div>
+  {/if}
 </div>
 
 <style>
@@ -23,10 +46,40 @@
     pointer-events: none;
   }
 
-  .dot > div {
+  .glow, .core {
     position: absolute;
     inset: 0;
     border-radius: 50%;
+  }
+
+  .seed {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 12px;
+    height: 14px;
+    background: #634122;
+    clip-path: polygon(
+      6px 0, 10px 0, 10px 2px, 12px 2px, 12px 8px, 10px 8px,
+      10px 10px, 8px 10px, 8px 12px, 6px 12px, 6px 14px, 2px 14px,
+      2px 12px, 0 12px, 0 6px, 2px 6px, 2px 4px, 4px 4px, 4px 2px, 6px 2px
+    );
+  }
+
+  .seed::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 6px;
+    width: 2px;
+    height: 2px;
+    background: #e3b46d;
+    box-shadow:
+      2px 0 #bb8246, 0 2px #e3b46d, 2px 2px #d49b52, 4px 2px #bb8246,
+      -2px 4px #e3b46d, 0 4px #d49b52, 2px 4px #bb8246,
+      -4px 6px #e3b46d, -2px 6px #d49b52, 0 6px #d49b52, 2px 6px #bb8246,
+      -4px 8px #d49b52, -2px 8px #bb8246, 0 8px #bb8246,
+      -4px 10px #bb8246;
   }
 
   /* Свечение: красный ореол, к краю окна сходит в ноль. */

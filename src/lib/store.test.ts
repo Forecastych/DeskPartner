@@ -275,6 +275,28 @@ describe('flush', () => {
 });
 
 describe('tauriBackend', () => {
+  it('держит состояние Пенни отдельно, настройки остаются общими', async () => {
+    const files = new Map([
+      ['stats', 'cat stats'],
+      ['pennystats', 'Penny stats'],
+      ['settings', 'shared settings'],
+    ]);
+    const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      const key = String(args?.key);
+      if (cmd === 'save_state') files.set(key, String(args?.value));
+      else return files.get(key) ?? null;
+    });
+    const [cat, penny] = await Promise.all([open(tauriBackend(invoke)), open(tauriBackend(invoke, 'penny'))]);
+    expect([cat.get('stats'), penny.get('stats')]).toEqual(['cat stats', 'Penny stats']);
+    expect(cat.get('settings')).toBe(penny.get('settings'));
+    cat.set('bowl', 'cat bowl');
+    penny.set('bowl', 'Penny bowl');
+    penny.set('stash', 'treats');
+    await Promise.all([cat.flush(), penny.flush()]);
+    expect([files.get('bowl'), files.get('pennybowl'), files.get('pennystash')]).toEqual(['cat bowl', 'Penny bowl', 'treats']);
+  });
+
+
   it('зовёт load_state / save_state с нужными аргументами', async () => {
     const invoke = vi.fn(async (cmd: string) => (cmd === 'load_state' ? 'json' : undefined));
     const b = tauriBackend(invoke);

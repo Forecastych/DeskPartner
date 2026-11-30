@@ -1,7 +1,9 @@
 // Хранилище состояния: кеш в памяти + файлы в папке, которую выбрал человек (через Rust-команды).
 // Логика чистая и без @tauri-apps: бэкенд и старое хранилище подаются снаружи, поэтому тестируется без Tauri.
 
-export const KEYS = ['belly', 'sleep', 'stats', 'spot', 'settings', 'bowl', 'bed', 'litter', 'talk', 'revenge', 'day', 'diary', 'awards', 'gift', 'growth'] as const;
+import type { Pet } from './settings';
+
+export const KEYS = ['belly', 'sleep', 'stats', 'spot', 'settings', 'bowl', 'bed', 'litter', 'talk', 'revenge', 'day', 'diary', 'awards', 'gift', 'growth', 'stash', 'decor', 'celebrations'] as const;
 export type Key = (typeof KEYS)[number];
 
 export interface Backend {
@@ -131,14 +133,20 @@ export async function open(backend: Backend, legacy?: Legacy): Promise<Store> {
   return store;
 }
 
-export function tauriBackend(invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>): Backend {
+export function tauriBackend(
+  invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>,
+  pet: Pet = 'cat',
+): Backend {
+  const storageKey = (key: Key): string => pet === 'penny' && key !== 'settings' && key !== 'celebrations' ? `penny${key}` : key;
   return {
     async load(key) {
-      const v = await invoke('load_state', { key });
+      if (pet === 'penny' && key === 'celebrations') return null;
+      const v = await invoke('load_state', { key: storageKey(key) });
       return typeof v === 'string' ? v : null;
     },
     async save(key, value) {
-      await invoke('save_state', { key, value });
+      if (pet === 'penny' && key === 'celebrations') return;
+      await invoke('save_state', { key: storageKey(key), value });
     },
   };
 }

@@ -566,10 +566,10 @@ pub fn release_pick() -> Option<ReleasePick> {
     })
 }
 
-/// Открыть ссылку из облачка в браузере — только Steam и AniList.
+/// Открыть ссылку из облачка или атрибуцию DeskRat из выбора питомца.
 #[tauri::command]
 pub fn open_link(url: String) -> Result<(), String> {
-    if !allowed_link(&url) {
+    if url != "https://github.com/makedev102/DeskRat" && !allowed_link(&url) {
         return Err("link not allowed".into());
     }
     #[cfg(windows)]

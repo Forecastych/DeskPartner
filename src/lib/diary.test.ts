@@ -179,7 +179,7 @@ describe('дневник: приватность', () => {
     } as Day;
     const f = facts(d, stats());
     expect(f.app).toBe('Excel');
-    expect(Object.keys(f).sort()).toEqual(['app', 'day', ...NUMS].sort());
+    expect(Object.keys(f).sort()).toEqual(['app', 'day', 'keys', 'mouseMm', 'focuses', 'together', ...NUMS].sort());
     for (const k of NUMS) expect(typeof f[k]).toBe('number');
     // одни секреты — программу дня не называем вовсе
     expect(facts({ ...d, apps: { KeePass: 9 * HOUR, 'Отчёт.docx - Word': 5 * HOUR } }, stats()).app).toBeUndefined();
@@ -268,6 +268,19 @@ describe('дневник: текст', () => {
     expect(hits.filter((s) => s.includes('луж')).length).toBeGreaterThan(20);
     // про Excel — в начале
     expect(hits.every((s) => s.includes('Excel'))).toBe(true);
+  });
+
+  it('describes Penny’s actions in her diary instead of the cat’s', () => {
+    for (const lang of ['ru', 'en'] as const) {
+      setLang(lang);
+      const note = (f: Partial<Facts>, roll = 0) => write(day(f), () => roll, 'penny');
+      expect(note({ desk: HOUR })).not.toMatch(/кошач|cat/i);
+      expect(note({ petted: 1 }, 0.25)).toMatch(/понравилось|I liked it/);
+      expect(note({ revenges: 1, puddles: 1 })).toMatch(/курсор|cursor/i);
+      expect(note({ yarns: 1 })).toMatch(/бумажный шарик|paper ball/i);
+      expect(note({ lasers: 1 })).toMatch(/семечк|seed/i);
+      expect(note({ runaways: 1, mice: 1, caught: 1, potty: 1 })).not.toMatch(/котик|cat|мышь|mice|лоток|litter box/i);
+    }
   });
 
   it('человек почти не заходил — без программы и часов', () => {

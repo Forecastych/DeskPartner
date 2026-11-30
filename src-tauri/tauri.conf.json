@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "DeskPartner",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "identifier": "io.github.deskpartner",
   "build": {
     "frontendDist": "../dist",
@@ -24,7 +24,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "shortDescription": "A pixel cat that lives on your screen edges and window frames",
+    "shortDescription": "A pixel pet that lives on your screen edges and window frames",
     "publisher": "Forecastych",
     "homepage": "https://github.com/Forecastych/DeskPartner",
     "copyright": "© 2026 Forecastych. PolyForm Noncommercial 1.0.0",

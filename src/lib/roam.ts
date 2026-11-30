@@ -397,7 +397,7 @@ function stepOff(pet: Pet, c: Surface, dir: 1 | -1, v: number): Pet {
 }
 
 /** На другой монитор: с карниза — вниз, по полу — к общему краю и через него. */
-function crossTo(pet: Pet, world: World, all: Surface[], c: Surface, mt: number, v: number): Pet {
+function crossTo(pet: Pet, world: World, all: Surface[], c: Surface, mt: number, v: number, floorOnly: boolean): Pet {
   const ms = c.monitor;
   const a = world.monitors[ms].rect;
   const b = world.monitors[mt].rect;
@@ -419,6 +419,7 @@ function crossTo(pet: Pet, world: World, all: Surface[], c: Surface, mt: number,
   const over = dir > 0 ? nf.left : nf.right - 1;
   // Вровень — шов, просто переходит; ниже — шагает и падает, если с этой высоты она уже над соседом.
   if (Math.abs(dy) <= SEAM) return { ...standOn(p, world, nf, over), facing: dir };
+  if (floorOnly) return appear(p, nf);
   if (dy > 0 && world.monitors[n].rect.top <= c.y - 1) return drop({ ...p, facing: dir }, over, p.y);
   if (dy < 0 && -dy <= side(world.monitors[ms])) return leap(p, world, nf, landX(world, nf, p.x));
   return appear(p, nf);
@@ -447,6 +448,7 @@ function walkStep(
   c: Surface,
   dt: number,
   pace = WALK,
+  floorOnly = false,
 ): [Pet, RoamEvent | null] {
   const m = world.monitors[c.monitor];
   const half = side(m) / 2;
@@ -483,7 +485,7 @@ function walkStep(
       else [next, event] = [{ ...p, goal: null, move: 'still' }, 'arrived'];
     }
   } else if (t.monitor !== c.monitor && !sameWindow) {
-    next = crossTo(pet, world, all, c, t.monitor, v);
+    next = crossTo(pet, world, all, c, t.monitor, v, floorOnly);
   } else if (t.y <= c.y) {
     // Выше (или вровень через щель): дойти до точки старта и прыгнуть.
     const sx = fit(goal.x, c.left + half, c.right - half);
@@ -544,7 +546,7 @@ function fallStep(pet: Pet, world: World, all: Surface[], dt: number): [Pet, Roa
 }
 
 /** Один кадр. Чистая функция: возвращает новый объект и событие, вход не трогает. pace — скорость шага, логич. px/с. */
-export function step(pet: Pet, world: World, dt: number, pace = WALK): [Pet, RoamEvent | null] {
+export function step(pet: Pet, world: World, dt: number, pace = WALK, floorOnly = false): [Pet, RoamEvent | null] {
   const ms = frameMs(dt);
   const all = surfaces(world);
   // Охоту бросили, не позвав endChase: снять её здесь, чтобы не осталась цель погони.
@@ -562,7 +564,7 @@ export function step(pet: Pet, world: World, dt: number, pace = WALK): [Pet, Roa
   const [p, c, e] = ground(pet, world, all);
   if (!c) return [p, e];
   if (p.move === 'still') return [p, null];
-  return walkStep(p, world, all, c, ms, pace);
+  return walkStep(p, world, all, c, ms, pace, floorOnly);
 }
 
 /** Назначить цель; уход за край отменяется. В прыжке и падении цель подхватится после приземления. */

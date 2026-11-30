@@ -13,7 +13,7 @@
 import { talkRange } from './breed';
 import { FACTS } from './facts';
 import { pick, type Lang } from './i18n';
-import type { Chatter, Topic } from './settings';
+import type { Chatter, Pet, Topic } from './settings';
 
 const MIN = 60_000;
 
@@ -101,6 +101,7 @@ export interface Moment {
   extra?: Partial<Record<Topic, readonly string[]>>;
   /** Имя питомца; пусто — реплики с {name} не звучат. */
   name?: string;
+  pet?: Pet;
 }
 
 export interface Line {
@@ -109,10 +110,13 @@ export interface Line {
   text: string;
 }
 
-interface Lines {
+interface AmbientLines {
   hungry: readonly string[];
   work: readonly string[];
   rest: readonly string[];
+}
+
+interface Lines extends AmbientLines {
   today: string;
   care: string;
   praise: string;
@@ -143,6 +147,39 @@ const LINES: Record<Lang, Lines> = {
     morning: 'Good morning!',
     night: "It's {time} already. Bedtime, maybe?",
     friday: "It's Friday! Tiny party?",
+  },
+};
+
+const PENNY_LINES: Record<Lang, AmbientLines> = {
+  ru: {
+    hungry: ['Пи-пи… Миска пустая.', 'Есть хочу. Клик по миске?'],
+    work: ['У тебя хорошо получается.', 'Я тут, рядом.', 'Если устанешь, давай посидим тихонько.', 'Тихонько сижу. Не отвлекаю.', '{name} на посту.'],
+    rest: [
+      'Рядом с тобой уютно.',
+      'Я бы поделилась семечком. Оно у меня самое вкусное.',
+      'Почешешь за ушком?',
+      'А я бы вздремнула.',
+      'Пи-пи!',
+      'Рада, что ты снова здесь. Я скучала.',
+      'Пи-пи! Это я, {name}.',
+      'Поварской колпак мне великоват. Зато рецепт уже есть.',
+      'Мой фирменный рататуй пока из одних семечек.',
+    ],
+  },
+  en: {
+    hungry: ['Squeak… The bowl is empty.', "I'm hungry. Click the bowl?"],
+    work: ["You're doing great.", "I'm right here.", "We can sit quietly together if you need a break.", "I'll sit quietly. Won't distract you.", '{name} on duty.'],
+    rest: [
+      "It's cozy next to you.",
+      "I'd share a seed with you. I've saved my tastiest one.",
+      'A scratch behind the ear?',
+      'I could use a nap.',
+      'Squeak!',
+      "I'm glad you stopped by. I missed you.",
+      "Squeak! It's me, {name}.",
+      "The chef's hat is a bit big on me. I've already got a recipe, though.",
+      'So far my signature ratatouille is made entirely of seeds.',
+    ],
   },
 };
 
@@ -295,8 +332,9 @@ export function say(talk: Talk, m: Moment, level: Chatter, rand: () => number, t
   let line: Line | null = null;
   let told: string[] | null = null;
   const l = pick(LINES);
+  const ambient = m.pet === 'penny' ? pick(PENNY_LINES) : l;
   if (m.hungry && now - t.hungryAt >= HUNGRY_EVERY_MS) {
-    line = { key: 'hungry', text: any(l.hungry, t.last, rand) };
+    line = { key: 'hungry', text: any(ambient.hungry, t.last, rand) };
   } else if (level !== 'quiet') {
     const once = (key: string) => !t.inSession.includes(key);
     if (m.session >= CARE_SECS && once('care')) line = { key: 'care', text: l.care };
@@ -309,7 +347,10 @@ export function say(talk: Talk, m: Moment, level: Chatter, rand: () => number, t
       const f = line ? null : fact(t, m, rand);
       if (f) [line, told] = f;
       if (!line && m.today >= 3600 && rand() < 0.2) line = { key: 'today', text: l.today };
-      line ??= { key: isWork(m.now) ? 'work' : 'rest', text: any(named(isWork(m.now) ? l.work : l.rest, m), t.last, rand) };
+      if (!line) {
+        const key = isWork(m.now) ? 'work' : 'rest';
+        line = { key, text: any(named(ambient[key], m), t.last, rand) };
+      }
     }
   }
   if (!line) return [t, null];

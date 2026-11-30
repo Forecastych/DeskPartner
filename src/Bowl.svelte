@@ -1,15 +1,19 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { emitTo, listen } from '@tauri-apps/api/event';
+  import { emitTo } from '@tauri-apps/api/event';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { onMount } from 'svelte';
   import { Placer } from './lib/fall';
-  import { bowlFrame, draw, hitMask, SIZE } from './lib/sprite';
+  import { PENNY_DISH, PENNY_DISH_PALETTE } from './lib/pennyDish';
+  import { bowlFrame, dishFrame, draw, hitMask, SIZE } from './lib/sprite';
 
   /**
    * Что пишет окно кошки: сколько корма насыпано и где стоит миска (физ. px, как в place_pet).
    * Голод, кормушку и место считает оно, миска только рисует и встаёт куда сказали.
    */
   interface BowlState {
+    on: boolean;
+    penny: boolean;
     portions: number;
     x: number | null;
     bottom: number | null;
@@ -19,6 +23,8 @@
 
   let canvas: HTMLCanvasElement;
   let portions = 0;
+  let on = false;
+  let penny = false;
   let lastMask = '';
   const placer = new Placer(
     (s) => void invoke('place_pet', { ...s }).catch(console.error),
@@ -26,12 +32,15 @@
   );
 
   function render() {
-    const frame = bowlFrame(portions);
-    draw(canvas.getContext('2d')!, frame);
-    const key = hitMask(frame).join(',');
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+    const frame = !on ? [] : penny ? dishFrame(PENNY_DISH, portions) : bowlFrame(portions);
+    draw(ctx, frame, penny ? PENNY_DISH_PALETTE : undefined);
+    const mask = hitMask(frame);
+    const key = mask.join(',');
     if (key === lastMask) return;
     lastMask = key;
-    invoke('set_hit_mask', { rows: hitMask(frame) }).catch(console.error);
+    invoke('set_hit_mask', { rows: mask }).catch(console.error);
   }
 
   /**
@@ -39,6 +48,7 @@
    * Что из этого выйдет и куда миска упадёт, решает окно кошки.
    */
   async function poke(e: PointerEvent) {
+    if (!on) return;
     if (e.button !== 0) return void emitTo('pet', 'bowl-click', { button: e.button }).catch(console.error);
     let drop: { x: number; bottom: number } | null = null;
     try {
@@ -55,14 +65,16 @@
 
   onMount(() => {
     render();
-    const unlisten = listen<BowlState>('bowl', (e) => {
+    const unlisten = getCurrentWebviewWindow().listen<BowlState>('bowl', (e) => {
+      on = e.payload.on;
+      penny = e.payload.penny;
       portions = e.payload.portions;
       render();
       const { x, bottom, fall } = e.payload;
-      if (x !== null && bottom !== null) placer.go({ x, bottom }, fall);
+      if (on && x !== null && bottom !== null) placer.go({ x, bottom }, fall);
     });
     // окно кошки могло открыться раньше и уже всё сказать — спросим ещё раз
-    emitTo('pet', 'bowl-hello').catch(console.error);
+    void unlisten.then(() => emitTo('pet', 'bowl-hello')).catch(console.error);
     return () => {
       placer.stop();
       unlisten.then((off) => off());

@@ -47,9 +47,9 @@ export function years(since: number, now: number): number {
  * тортика. Пропущенные вехи (старый файл, давно не запускали) не празднуются по очереди:
  * отмечаем самую свежую, остальные засчитываем молча.
  */
-export function celebrate(s: Stats, now: number): [Stats, string] | null {
+export function celebrate(s: Stats, now: number, anniversary = true): [Stats, string] | null {
   const y = years(s.since, now);
-  if (y > s.years) {
+  if (anniversary && y > s.years) {
     const text =
       y === 1
         ? t('Год, как мы знакомы! С годовщиной', "It's been a year since we met! Happy anniversary")

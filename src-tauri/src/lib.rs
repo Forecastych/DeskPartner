@@ -7,6 +7,7 @@
 mod bubble;
 #[cfg(windows)]
 mod autostart;
+mod card;
 mod call;
 mod esc;
 mod hit;
@@ -16,6 +17,7 @@ mod laser;
 mod media;
 mod menu;
 mod news;
+mod penny_cursor;
 mod revenge;
 mod reviews;
 mod shake;
@@ -45,6 +47,7 @@ const ZOOM: f64 = 4.0;
 /// а лежак и лоток — под всеми: кошка в них, а не за ними. Мышь — под кошкой: та её догоняет и перекрывает.
 /// Подарок (мышка на 100 дней) — тоже под кошкой: она подходит забрать его и встаёт над ним.
 const SPRITES: [&str; 6] = ["bed", "litter", "gift", "bowl", "mouse", "pet"];
+const PENNY_PROPS: [&str; 4] = ["penny-house", "penny-bottle", "penny-hammock", "penny-prop"];
 
 /// Кого прячет галочка «Прятать от записи экрана». Точку лазера и её эффекты laser.rs прячет всегда сам.
 const CAPTURED: [&str; 9] = ["bed", "litter", "gift", "bowl", "mouse", "pet", "menu", "bubble", iris_gift::FRAME];
@@ -97,7 +100,7 @@ fn set_sprite_scale(app: AppHandle, percent: u32) -> Result<(), String> {
         _ => return Err("invalid sprite scale".into()),
     };
     let side = SPRITE as f64 * ZOOM * percent as f64 / 100.0;
-    for label in SPRITES {
+    for label in SPRITES.into_iter().chain(PENNY_PROPS) {
         if let Some(window) = app.get_webview_window(label) {
             window.set_size(tauri::LogicalSize::new(side, side)).map_err(|e| e.to_string())?;
         }
@@ -108,7 +111,7 @@ fn set_sprite_scale(app: AppHandle, percent: u32) -> Result<(), String> {
 /// Прятать ли питомца и миску от записи экрана и скриншотов.
 #[tauri::command]
 fn set_capture_hidden(app: AppHandle, hidden: bool) -> Result<(), String> {
-    for w in CAPTURED.iter().filter_map(|l| app.get_webview_window(l)) {
+    for w in CAPTURED.iter().chain(&PENNY_PROPS).filter_map(|l| app.get_webview_window(l)) {
         w.set_content_protected(hidden).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -230,6 +233,36 @@ fn open_sprites(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Реквизит Пенни создаётся при первом выборе крыски. Пустые холсты пропускают клики.
+#[tauri::command]
+async fn open_penny_props(app: AppHandle, capture_hidden: bool) -> Result<(), String> {
+    let masks = app.state::<Arc<Masks>>().inner().clone();
+    for label in PENNY_PROPS {
+        if app.get_webview_window(label).is_none() {
+            let w = build_sprite_window(&app, label).map_err(|e| e.to_string())?;
+            w.set_ignore_cursor_events(true).map_err(|e| e.to_string())?;
+            w.set_content_protected(capture_hidden).map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            if win::bossed() || game_hidden() { w.hide().map_err(|e| e.to_string())?; }
+            if label != "penny-prop" {
+                masks.set(label, vec![], false);
+                hit::spawn(w, masks.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_penny_props(app: AppHandle) -> Result<(), String> {
+    for label in PENNY_PROPS {
+        if let Some(window) = app.get_webview_window(label) {
+            window.destroy().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// Первый запуск: обычное окно, где выбирают папку данных.
 /// Закрыли, не закончив, — питомцу негде хранить свою жизнь, выходим.
 fn build_setup_window(app: &AppHandle) -> tauri::Result<()> {
@@ -333,9 +366,9 @@ async fn open_guide(app: AppHandle) -> Result<(), String> {
 }
 
 fn maybe_whats_new(app: &AppHandle) {
-    const NOTES_VERSION: &str = "1.1.1";
+    const NOTES_VERSION: &str = "2.0.0";
     let key = store::WHATS_NEW_KEY;
-    if cfg!(debug_assertions) || app.package_info().version.to_string() != "1.1.2" {
+    if cfg!(debug_assertions) || app.package_info().version.to_string() != NOTES_VERSION {
         return;
     }
     if store::load_state(key.into()).ok().flatten().as_deref() == Some(NOTES_VERSION) {
@@ -405,10 +438,15 @@ const REOPEN_SETTINGS: &str = "DESKPARTNER_REOPEN_SETTINGS";
 
 /// Имя питомца для трея: его присылает окно кошки (name_pet), когда читает или меняет настройки.
 static PET_NAME: Mutex<String> = Mutex::new(String::new());
+static PENNY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Окно кошки сообщило имя из настроек: шапка меню трея и подсказка у значка.
 #[tauri::command]
-async fn name_pet(app: AppHandle, name: String) {
+async fn name_pet(app: AppHandle, name: String, penny: Option<bool>) {
+    if let Some(penny) = penny {
+        PENNY_ACTIVE.store(penny, Ordering::Relaxed);
+        laser::set_pointer_treat(&app, penny);
+    }
     let name: String = name.trim().chars().take(20).collect();
     let tip = if name.is_empty() { "DeskPartner".to_string() } else { format!("DeskPartner · {name}") };
     *PET_NAME.lock().unwrap() = name;
@@ -490,7 +528,7 @@ fn boss(app: &AppHandle) {
 #[cfg(windows)]
 fn sprite_visibility(app: &AppHandle, hidden: bool) {
     // show() кладёт окно наверх: лужа первой, чтобы кошка вернулась поверх неё
-    for w in ["puddle", iris_gift::FRAME].iter().chain(SPRITES.iter()).filter_map(|l| app.get_webview_window(l)) {
+    for w in ["puddle", iris_gift::FRAME].iter().chain(&PENNY_PROPS).chain(&SPRITES).filter_map(|l| app.get_webview_window(l)) {
         let done = if hidden { w.hide() } else { w.show() };
         if let Err(err) = done {
             eprintln!("boss {}: {err}", w.label());
@@ -507,7 +545,7 @@ fn focus_entry(minutes: u32) -> menu::Item {
         id: "focus".into(),
         text: tr("Фокус {n} {минута|минуты|минут}", "Focus for {n} {minute|minutes}").into(),
         checked: None,
-        hint: Some(tr("кошка поспит на таймере", "the cat naps on a timer").into()),
+        hint: Some(tr("питомец поспит на таймере", "your pet naps on a timer").into()),
         disabled: false,
         slider: Some(menu::Slider {
             min: FOCUS_MIN_LO,
@@ -530,8 +568,25 @@ fn tray_items() -> Vec<menu::Item> {
         slider: None,
     };
     let mut items = Vec::new();
+    let penny = PENNY_ACTIVE.load(Ordering::Relaxed);
     // проверить облачко, голод, мышь, клубок, новость, месть, лоток, муху и подарок, не дожидаясь сроков; в релиз не попадает
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) && penny {
+        items.extend([
+            entry("dev-penny-icon", tr("Пенни · погрызть иконку", "Penny · nibble an icon"), None),
+            entry("dev-penny-line", tr("Пенни · погрызть строку", "Penny · nibble a line"), None),
+            entry("dev-penny-frame", tr("Пенни · погрызть окно", "Penny · nibble a window"), None),
+            entry("dev-penny-paper", tr("Пенни · бумажный шарик", "Penny · paper ball"), None),
+            entry("dev-penny-drink", tr("Пенни · попить из поилки", "Penny · drink from the bottle"), None),
+            entry("dev-penny-house", tr("Пенни · поспать в домике", "Penny · nap in the house"), None),
+            entry("dev-penny-hammock", tr("Пенни · поспать в гамаке", "Penny · nap in the hammock"), None),
+            entry("dev-penny-stash", tr("Пенни · спрятать лакомство", "Penny · stash a treat"), None),
+            entry("dev-penny-trinket", tr("Пенни · принести блестяшку", "Penny · bring a trinket"), None),
+            entry("dev-penny-cursor", tr("Пенни · утащить курсор", "Penny · borrow the cursor"), None),
+            entry("dev-hungry", tr("Пенни · проголодаться", "Penny · get hungry"), None),
+            entry("dev-news", tr("Пенни · рассказать новость", "Penny · tell the news"), None),
+            menu::Item::Separator { separator: true },
+        ]);
+    } else if cfg!(debug_assertions) {
         items.extend([
             entry("dev-say", "Say something (dev)", None),
             entry("dev-hungry", "Get hungry (dev)", None),
@@ -564,12 +619,11 @@ fn tray_items() -> Vec<menu::Item> {
         }
         None => focus_entry(FOCUS_LEN.load(Ordering::Relaxed)),
     });
-    items.extend([
-        // кошка умеет уходить за край экрана — отсюда её зовут обратно
-        entry("call", tr("Позвать питомца", "Call your pet"), Some(tr("если ушла за край экрана", "if she wandered off screen"))),
+    items.push(entry("call", tr("Позвать питомца", "Call your pet"), Some(tr("если ушла за край экрана", "if she wandered off screen"))));
+    if !penny {
         // некормленый кот уходит навсегда — без этого пункта вернуть питомца было бы нечем
-        entry("adopt", tr("Новый котик", "Adopt a new cat"), Some(tr("если прежний сбежал", "if the last one ran away"))),
-    ]);
+        items.push(entry("adopt", tr("Новый котик", "Adopt a new cat"), Some(tr("если прежний сбежал", "if the last one ran away"))));
+    }
     if let Some(v) = update::version() {
         // ставим по клику: окно кошки сначала допишет всё на диск
         items.push(entry("update", &format!("{} {v}", tr("Обновить до", "Update to")), Some(tr("перезапустится сама", "restarts by itself"))));
@@ -604,6 +658,11 @@ pub(crate) fn tray_pick(app: &AppHandle, id: &str) {
         _ => {}
     }
     match id {
+        id if cfg!(debug_assertions) && id.starts_with("dev-penny-") => {
+            if let Err(err) = app.emit_to("pet", "dev-penny", id.trim_start_matches("dev-penny-")) {
+                eprintln!("{id}: {err}");
+            }
+        }
         // ставить — через окно кошки: ему надо успеть дописать файлы
         "update" => {
             if let Err(err) = app.emit_to("pet", "update-install", ()) {
@@ -681,6 +740,8 @@ pub fn run() {
             set_sprite_scale,
             set_game_hidden,
             set_capture_hidden,
+            open_penny_props,
+            close_penny_props,
             finish_setup,
             open_settings,
             open_guide,
@@ -703,6 +764,7 @@ pub fn run() {
             bubble::bubble_at,
             bubble::hush,
             laser::set_laser,
+            laser::pointer_treat,
             laser::push_pixels,
             laser::push_show,
             laser::push_done,
@@ -711,6 +773,7 @@ pub fn run() {
             revenge::top_app,
             world::world,
             world::place_pet,
+            penny_cursor::penny_cursor,
             world::shelves,
             hit::drag_window,
             store::data_dir,
@@ -718,6 +781,7 @@ pub fn run() {
             store::set_data_dir,
             store::load_state,
             store::save_state,
+            store::update_settings,
             iris_gift::iris_gift_status,
             iris_gift::open_iris_gift,
             iris_gift::iris_portrait,
@@ -729,6 +793,7 @@ pub fn run() {
             iris_gift::show_iris_portrait,
             iris_gift::open_iris_studio,
             iris_gift::show_iris_frame,
+            card::save_card_png,
             wiki::wiki_today,
             reviews::film_reviews,
             news::news_pick,

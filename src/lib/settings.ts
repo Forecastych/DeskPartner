@@ -110,6 +110,12 @@ export function cleanName(v: unknown): string {
 export const FORMS = ['kitten', 'teen', 'adult'] as const;
 export type Form = (typeof FORMS)[number];
 
+export const PETS = ['cat', 'penny'] as const;
+export type Pet = (typeof PETS)[number];
+
+export const PENNY_PLAY = ['manual', 'rare', 'sometimes'] as const;
+export type PennyPlay = (typeof PENNY_PLAY)[number];
+
 export interface Settings {
   /** Язык интерфейса; «auto» — как в Windows. Смена перезапускает программу (i18n.ts). */
   lang: LangPref;
@@ -128,8 +134,16 @@ export interface Settings {
   hunterArea: HunterArea;
   /** «Клубок»: раз в час-два кошка выносит из-за края клубок и пару минут катает его по полу. */
   yarn: boolean;
-  /** Пока только кошка; собака и дракон позже. */
-  pet: 'cat';
+  /** Активный профиль. Кошачьи настройки сохраняются при выборе Пенни. */
+  pet: Pet;
+  pennyBowl: boolean;
+  pennyBottle: boolean;
+  pennyHouse: boolean;
+  pennyHammock: boolean;
+  pennyStash: boolean;
+  pennyPlay: PennyPlay;
+  pennyNibble: boolean;
+  pennyCursor: boolean;
   /** Окрас и вместе с ним характер. */
   breed: Breed;
   topics: Topic[];
@@ -179,6 +193,14 @@ export function defaults(): Settings {
     // клубок тихий — не носится и не мешает, поэтому включён сразу
     yarn: true,
     pet: 'cat',
+    pennyBowl: true,
+    pennyBottle: true,
+    pennyHouse: true,
+    pennyHammock: false,
+    pennyStash: true,
+    pennyPlay: 'manual',
+    pennyNibble: false,
+    pennyCursor: false,
     breed: 'tabby',
     topics: [],
     mode: 'calm',
@@ -226,7 +248,15 @@ export function parse(raw: string | null): Settings {
     hunter: bool(s.hunter, d.hunter),
     hunterArea: oneOf(HUNTER_AREAS, s.hunterArea, d.hunterArea),
     yarn: bool(s.yarn, d.yarn),
-    pet: 'cat',
+    pet: oneOf(PETS, s.pet, d.pet),
+    pennyBowl: bool(s.pennyBowl, d.pennyBowl),
+    pennyBottle: bool(s.pennyBottle, d.pennyBottle),
+    pennyHouse: bool(s.pennyHouse, d.pennyHouse),
+    pennyHammock: bool(s.pennyHammock, d.pennyHammock),
+    pennyStash: bool(s.pennyStash, d.pennyStash),
+    pennyPlay: oneOf(PENNY_PLAY, s.pennyPlay, d.pennyPlay),
+    pennyNibble: bool(s.pennyNibble, d.pennyNibble),
+    pennyCursor: bool(s.pennyCursor, d.pennyCursor),
     breed: oneOf(BREEDS, s.breed, d.breed),
     topics: Array.isArray(s.topics) ? TOPICS.filter((t) => (s.topics as unknown[]).includes(t)) : d.topics,
     mode: oneOf(MODES, s.mode, d.mode),

@@ -186,7 +186,10 @@ p {
   align-items: flex-start;
   padding-top: var(--ui-s5);
 }
-.hero-cat {
+.hero-pets {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ui-s2);
   flex: none;
   margin-top: var(--ui-s1);
 }
@@ -222,11 +225,13 @@ p {
   padding: 10px 26px;
   font-size: 16px;
 }
-.primary {
+.primary,
+.pet-tabs [aria-selected='true'] {
   background: linear-gradient(to top, var(--ui-accent-lo) 0 var(--ui-b), var(--ui-accent) var(--ui-b));
   color: var(--ui-on-accent);
 }
-.primary:hover {
+.primary:hover,
+.pet-tabs [aria-selected='true']:hover {
   background: linear-gradient(to top, var(--ui-accent) 0 var(--ui-b), var(--ui-accent-hi) var(--ui-b));
   color: var(--ui-on-accent);
 }
@@ -241,6 +246,23 @@ p {
 }
 
 /* Позы */
+.pet-tabs:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-s4);
+  margin: var(--ui-s1) var(--ui-b) var(--ui-s5);
+}
+.pet-tabs [aria-selected='false'] {
+  background: var(--ui-soft);
+  color: var(--ui-text);
+}
+.pet-tabs [aria-selected='false']:hover {
+  background: var(--ui-card);
+}
+[role='tabpanel']:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 5px;
+}
 .poses {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
@@ -265,6 +287,17 @@ p {
   height: 96px;
   margin-bottom: var(--ui-s2);
   border-bottom: var(--ui-b) solid var(--ui-line);
+}
+.stage picture {
+  max-width: 100%;
+}
+.stage picture img {
+  max-width: 100%;
+  height: auto;
+}
+.pet-note {
+  margin: var(--ui-s4) var(--ui-b) 0;
+  font-size: 14px;
 }
 .pose b {
   font: 700 14px var(--ui-font-pixel);
@@ -387,6 +420,10 @@ p {
   .hero-cat {
     width: 68px;
     height: 80px;
+  }
+  .hero-penny {
+    width: auto;
+    height: 32px;
   }
   .cta {
     justify-content: center;

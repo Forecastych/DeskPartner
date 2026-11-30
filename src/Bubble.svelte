@@ -21,6 +21,7 @@
   /** Надпись кнопки-действия; null — кнопки нет. */
   let act: string | null = $state(null);
   let link = $state(false);
+  let actionId: string | null = null;
   /** Кончик хвостика, CSS px от левого края окна; null — Rust ещё не поставил окно. */
   let tail: number | null = $state(null);
   let gen = 0;
@@ -46,6 +47,7 @@
 
   function shoo() {
     if (!text) return;
+    if (actionId) { sendAction(false); return; }
     text = '';
     invoke('hush').catch(console.error);
     emitTo('pet', 'bubble-shoo').catch(console.error);
@@ -60,22 +62,28 @@
     emitTo('pet', 'bubble-vote', { up, open }).catch(console.error);
   }
 
-  function acted(e: PointerEvent) {
+  function sendAction(accept: boolean) {
+    if (!text || !actionId) return;
+    const id = actionId;
+    text = ''; actionId = null;
+    // Только питомец проверяет ID и прячет актуальное облачко: устаревший клик его не гасит.
+    emitTo('pet', 'bubble-act', { id, accept }).catch(console.error);
+  }
+
+  function acted(e: PointerEvent, accept = true) {
     e.stopPropagation();
-    if (!text) return;
-    text = '';
-    invoke('hush').catch(console.error);
-    emitTo('pet', 'bubble-act').catch(console.error);
+    sendAction(accept);
   }
 
   onMount(() => {
     const win = getCurrentWebviewWindow();
-    const offText = win.listen<{ gen: number; text: string; vote: boolean; link?: boolean; act: string | null }>('bubble-text', async (e) => {
+    const offText = win.listen<{ gen: number; text: string; vote: boolean; link?: boolean; act: string | null; action_id?: string | null }>('bubble-text', async (e) => {
       gen = e.payload.gen;
       text = e.payload.text;
       vote = e.payload.vote;
       link = !!e.payload.link;
       act = e.payload.act;
+      actionId = e.payload.action_id ?? null;
       tail = null;
       await tick();
       report();
@@ -132,9 +140,10 @@
       </div>
     {:else if act}
       <div class="votes">
-        <button class="vote ui-px" type="button" onpointerdown={acted}>
+        <button class="vote ui-px" type="button" onpointerdown={(e) => acted(e)}>
           <span class="up"><Icon name="dot" /></span>{act}
         </button>
+        <button class="vote ui-px" type="button" onpointerdown={(e) => acted(e, false)}>{t('Позже', 'Later')}</button>
       </div>
     {/if}
   </div>

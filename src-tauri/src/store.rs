@@ -17,7 +17,13 @@ use crate::i18n::{en, tr};
 pub const WHATS_NEW_KEY: &str = "whatsnew";
 
 /// Файлы состояния, которые переезжают при смене папки данных.
-pub const KEYS: [&str; 16] = ["belly", "sleep", "stats", "spot", "settings", "bowl", "bed", "litter", "talk", "revenge", "day", "diary", "awards", "gift", "growth", WHATS_NEW_KEY];
+pub const KEYS: &[&str] = &[
+    "belly", "sleep", "stats", "spot", "settings", "bowl", "bed", "litter", "talk", "revenge",
+    "day", "diary", "awards", "gift", "growth", "stash", "decor", "celebrations", WHATS_NEW_KEY,
+    "pennybelly", "pennysleep", "pennystats", "pennyspot", "pennybowl", "pennybed",
+    "pennylitter", "pennytalk", "pennyrevenge", "pennyday", "pennydiary", "pennyawards",
+    "pennygift", "pennygrowth", "pennystash", "pennydecor",
+];
 
 /// Имя папки и в %APPDATA%, и в предложениях. Не identifier из tauri.conf.json:
 /// app_config_dir() дал бы `%APPDATA%\io.github.deskpartner`, а человек ищет «DeskPartner».
@@ -107,7 +113,7 @@ fn state_file(dir: &Path, key: &str) -> PathBuf {
 /// При ошибке убирает уже сделанные копии, чтобы старая папка оставалась единственной правдой.
 fn copy_states(from: &Path, to: &Path) -> Result<Vec<PathBuf>, String> {
     let mut copied: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for key in KEYS {
+    for &key in KEYS {
         let (src, dst) = (state_file(from, key), state_file(to, key));
         if dst.exists() || !src.is_file() {
             continue;
@@ -234,6 +240,25 @@ pub fn load_state(key: String) -> Result<Option<String>, String> {
 #[tauri::command]
 pub fn save_state(key: String, value: String) -> Result<(), String> {
     save(current().as_deref(), &key, &value)
+}
+
+/// Меняем отдельные поля: окно настроек и меню питомца могут писать одновременно.
+fn patch_settings(
+    dir: Option<&Path>,
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<String, String> {
+    let mut settings: serde_json::Map<String, serde_json::Value> = load(dir, "settings")?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    settings.extend(patch);
+    let value = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+    save(dir, "settings", &value)?;
+    Ok(value)
+}
+
+#[tauri::command]
+pub fn update_settings(patch: serde_json::Map<String, serde_json::Value>) -> Result<String, String> {
+    patch_settings(current().as_deref(), patch)
 }
 
 #[cfg(windows)]
@@ -382,6 +407,8 @@ mod tests {
         set_dir(&loc, old.to_str().unwrap()).unwrap();
         put(&old, "belly", "old belly");
         put(&old, "sleep", "old sleep");
+        put(&old, "pennybelly", "penny belly");
+        put(&old, "pennystash", "treats");
         put(&old, "notes", "чужой файл");
         fs::create_dir_all(&new).unwrap();
         put(&new, "sleep", "new sleep");
@@ -390,6 +417,9 @@ mod tests {
         // перевезли и удалили оригинал
         assert_eq!(get(&new, "belly").as_deref(), Some("old belly"));
         assert_eq!(get(&old, "belly"), None);
+        assert_eq!(get(&new, "pennybelly").as_deref(), Some("penny belly"));
+        assert_eq!(get(&new, "pennystash").as_deref(), Some("treats"));
+        assert_eq!(get(&old, "pennystash"), None);
         // в новой уже был — новый остаётся, старый не трогаем
         assert_eq!(get(&new, "sleep").as_deref(), Some("new sleep"));
         assert_eq!(get(&old, "sleep").as_deref(), Some("old sleep"));
@@ -441,7 +471,7 @@ mod tests {
     #[test]
     fn keys_are_checked() {
         let t = Tmp::new();
-        for key in KEYS {
+        for &key in KEYS {
             assert!(load(Some(&t.0), key).is_ok(), "{key:?}");
         }
         for bad in ["", "Belly", "be-lly", "../x", "a/b", "белка", "abcdefghijklmnopq"] {
@@ -457,6 +487,25 @@ mod tests {
     fn load_and_save_without_dir() {
         assert_eq!(load(None, "belly"), Ok(None));
         assert_eq!(save(None, "belly", "x"), Err("папка данных не выбрана".into()));
+    }
+
+    #[test]
+    fn patches_merge_with_other_window_settings() {
+        let t = Tmp::new();
+        let dir = Some(t.0.as_path());
+        save(dir, "settings", r#"{"name":"Мурка","breed":"calico","anime":true}"#).unwrap();
+        let patch = |value: &str| serde_json::from_str(value).unwrap();
+        patch_settings(dir, patch(r#"{"pet":"penny","pennyHammock":true}"#)).unwrap();
+        let out = patch_settings(dir, patch(r#"{"focusMin":40}"#)).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            settings,
+            serde_json::json!({
+                "name":"Мурка", "breed":"calico", "anime":true, "pet":"penny",
+                "pennyHammock":true, "focusMin":40
+            })
+        );
+        assert_eq!(load(dir, "settings").unwrap(), Some(out));
     }
 
     #[test]

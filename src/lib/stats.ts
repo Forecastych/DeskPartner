@@ -5,6 +5,7 @@
 import * as affection from './affection';
 import * as chrono from './chrono';
 import { count, lang, t } from './i18n';
+import type { Pet } from './settings';
 
 export { plural } from './i18n';
 
@@ -196,10 +197,21 @@ function times(n: number): string {
 }
 
 /** Готовые строки для окна: разделы, подписи и цифры уже на языке интерфейса. */
-export function groups(s: Stats, now: number): Group[] {
+export function groups(s: Stats, now: number, pet: Pet = 'cat'): Group[] {
   const n = days(s.since, now);
   const caught = s.mice > 0 ? t(`поймана ${s.caught} из ${s.mice}`, `caught ${s.caught} of ${s.mice}`) : undefined;
   const love = affection.level(s);
+  const penny = pet === 'penny';
+  const games: Row[] = penny
+    ? [
+        { label: t('Бумажные шарики', 'Paper balls'), value: `${s.yarns}` },
+        { label: t('Лакомство на курсоре', 'Treat on the pointer'), value: times(s.lasers) },
+      ]
+    : [
+        { label: t('Мыши', 'Mice'), value: `${s.mice}`, hint: caught },
+        { label: t('Клубки', 'Yarn balls'), value: `${s.yarns}` },
+        { label: t('Лазерная указка', 'Laser pointer'), value: times(s.lasers) },
+      ];
   return [
     {
       title: t('Вместе', 'Together'),
@@ -232,11 +244,7 @@ export function groups(s: Stats, now: number): Group[] {
     },
     {
       title: t('Игры', 'Games'),
-      rows: [
-        { label: t('Мыши', 'Mice'), value: `${s.mice}`, hint: caught },
-        { label: t('Клубки', 'Yarn balls'), value: `${s.yarns}` },
-        { label: t('Лазерная указка', 'Laser pointer'), value: times(s.lasers) },
-      ],
+      rows: games,
     },
     {
       title: t('За компьютером', 'At the computer'),
@@ -249,10 +257,12 @@ export function groups(s: Stats, now: number): Group[] {
       title: t('Характер', 'Character'),
       rows: [
         { label: t('Режим дня', 'Daily rhythm'), ...chrono.describe(chrono.kind(s.hours)) },
-        { label: t('Мстила', 'Took revenge'), value: times(s.revenges), hint: s.puddles > 0 ? t(`луж: ${s.puddles}`, `puddles: ${s.puddles}`) : undefined },
+        penny
+          ? { label: t('Месть курсором', 'Cursor payback'), value: times(s.revenges) }
+          : { label: t('Мстила', 'Took revenge'), value: times(s.revenges), hint: s.puddles > 0 ? t(`луж: ${s.puddles}`, `puddles: ${s.puddles}`) : undefined },
         { label: t('Пряталась от созвонов', 'Hid from calls'), value: times(s.calls) },
         { label: t('Облачков с мыслями', 'Thought bubbles'), value: `${s.said}` },
-        { label: t('Сбежала от голода', 'Ran away hungry'), value: times(s.runaways) },
+        ...(penny ? [] : [{ label: t('Сбежала от голода', 'Ran away hungry'), value: times(s.runaways) }]),
       ],
     },
   ];

@@ -9,6 +9,7 @@ import Guide from './Guide.svelte';
 import IrisPortrait from './IrisPortrait.svelte';
 import Laser from './Laser.svelte';
 import Mouse from './Mouse.svelte';
+import PennyOverlay from './PennyOverlay.svelte';
 import PetMenu from './PetMenu.svelte';
 import Puddle from './Puddle.svelte';
 import Push from './Push.svelte';
@@ -38,6 +39,10 @@ const views: Record<string, Component> = {
   push: Push,
   mouse: Mouse,
   puddle: Puddle,
+  'penny-bottle': PennyOverlay,
+  'penny-house': PennyOverlay,
+  'penny-hammock': PennyOverlay,
+  'penny-prop': PennyOverlay,
 };
 
 // Язык решает Rust (настройка или язык Windows) — узнаём его до первой отрисовки, чтобы окно

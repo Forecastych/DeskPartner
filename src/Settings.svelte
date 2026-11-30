@@ -1,14 +1,17 @@
 <script lang="ts">
   // Окно настроек. Кнопки «Сохранить» нет: каждое изменение сразу пишется на диск и уходит питомцу.
-  // Поля те же, что в мастере первого запуска (SettingsFields), плюс смена папки данных.
+  // Общие поля также используются в мастере первого запуска (SettingsFields).
   import { invoke } from '@tauri-apps/api/core';
   import { emitTo } from '@tauri-apps/api/event';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount, tick } from 'svelte';
   import { LANG_PREFS, t, type LangPref } from './lib/i18n';
-  import { defaults, parse, serialize, type Settings } from './lib/settings';
+  import { defaults, parse, serialize, type Pet, type Settings } from './lib/settings';
   import { dirHint, errorText, isDriveRoot, pickDir, samePath } from './lib/setup';
+  import BreedPreview from './BreedPreview.svelte';
+  import PennyPreview from './PennyPreview.svelte';
+  import PennyDev from './PennyDev.svelte';
   import FormSlider from './FormSlider.svelte';
   import NewsFeeds from './NewsFeeds.svelte';
   import SettingsFields from './SettingsFields.svelte';
@@ -26,6 +29,14 @@
   const win = getCurrentWebviewWindow();
 
   let settings = $state(defaults());
+  let petTab = $state<Pet>('cat');
+  let switching = $state(false);
+  let catTab = $state<HTMLButtonElement>();
+  let pennyTab = $state<HTMLButtonElement>();
+  // Снимок последнего принятого состояния или правки, уже поставленной в очередь.
+  let baseline = defaults();
+  let queuedEdits = 0;
+  let failedPatch: Partial<Settings> = {};
   /** Пока настройки не прочитаны, поля выключены: иначе первое касание затёрло бы файл умолчаниями. */
   let loaded = $state(false);
   let saveError = $state('');
@@ -72,14 +83,9 @@
   onMount(() => {
     load();
     const off = win.listen<Settings>('settings', (e) => {
+      if (queuedEdits > 0 || switching) return;
       fromPet = true;
-      // галочка в меню кошки; ключ или тайтлы, которые человек сейчас печатает, не стираем
-      const focus = document.activeElement?.id;
-      const key = focus === 'tmdb' ? settings.tmdbKey : null;
-      const titles = focus === 'anime' ? settings.animeTitles : null;
-      Object.assign(settings, parse(serialize(e.payload)));
-      if (key !== null) settings.tmdbKey = key;
-      if (titles !== null) settings.animeTitles = titles;
+      applySettings(parse(serialize(e.payload)));
     });
     // Закрыли окно, пока фокус в поле ключа: change уже не придёт — дописываем сами
     const offClose = win.onCloseRequested(async () => {
@@ -102,7 +108,8 @@
         invoke<string | null>('load_state', { key: 'settings' }),
         invoke<string | null>('data_dir'),
       ]);
-      if (!fromPet) Object.assign(settings, parse(raw));
+      if (!fromPet) applySettings(parse(raw));
+      petTab = settings.pet;
       startLang = settings.lang;
       current = dataDir ?? '';
       loaded = true;
@@ -133,24 +140,76 @@
     keyTimer = setTimeout(save, KEY_SAVE_MS);
   }
 
+  function applySettings(s: Settings) {
+    const focus = document.activeElement?.id;
+    const name = focus === 'name' ? settings.name : s.name;
+    const key = focus === 'tmdb' ? settings.tmdbKey : s.tmdbKey;
+    const titles = focus === 'anime' ? settings.animeTitles : s.animeTitles;
+    baseline = s;
+    Object.assign(settings, s, { name, tmdbKey: key, animeTitles: titles });
+  }
+
   function save() {
     clearTimeout(keyTimer);
     keyTimer = undefined;
     const s: Settings = { ...$state.snapshot(settings), tmdbKey: settings.tmdbKey.trim(), animeTitles: settings.animeTitles.trim() };
-    queue = queue.then(() => persist(s));
+    const before = baseline;
+    const patch: Partial<Settings> = Object.fromEntries(
+      (Object.keys(s) as (keyof Settings)[]).filter((key) =>
+        JSON.stringify(s[key]) !== JSON.stringify(before[key]),
+      ).map((key) => [key, s[key]]),
+    );
+    baseline = s;
+    queuedEdits++;
+    queue = queue.then(async () => {
+      // После сбоя следующая правка повторит запись с последними значениями полей.
+      const edits = { ...failedPatch, ...patch };
+      const updated = await persist(edits);
+      failedPatch = updated ? {} : edits;
+      if (--queuedEdits === 0 && updated) applySettings(updated);
+    });
   }
 
-  async function persist(s: Settings) {
+  async function selectPet(pet: Pet) {
+    if (!loaded || moving || relaunching || switching || settings.pet === pet) return;
+    switching = true;
+    // Сначала сохранить поле, из которого человек мог перейти на карточку.
+    save();
+    queue = queue.then(async () => {
+      const s = await persist({ ...failedPatch, pet });
+      if (s) {
+        failedPatch = {};
+        applySettings(s);
+      }
+      switching = false;
+    });
+    await queue;
+  }
+
+  function tabKeys(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    petTab = e.key === 'Home' ? 'cat' : e.key === 'End' ? 'penny' : petTab === 'cat' ? 'penny' : 'cat';
+    (petTab === 'cat' ? catTab : pennyTab)?.focus();
+  }
+
+  async function persist(patch: Partial<Settings>): Promise<Settings | null> {
+    if (Object.keys(patch).length === 0) return null;
+    let s: Settings;
     try {
-      await invoke<void>('save_state', { key: 'settings', value: serialize(s) });
-      await invoke<void>('set_capture_hidden', { hidden: s.hideFromCapture });
-      await emitTo('pet', 'settings', s);
-      saveError = '';
-      saved = true;
+      s = parse(await invoke<string>('update_settings', { patch }));
     } catch (e) {
       saveError = `${t('Не удалось сохранить', "Couldn't save")}: ${errorText(e)}`;
       saved = false;
-      return;
+      return null;
+    }
+    saveError = '';
+    saved = true;
+    try {
+      await emitTo('pet', 'settings', s);
+      if (patch.hideFromCapture !== undefined) await invoke<void>('set_capture_hidden', { hidden: s.hideFromCapture });
+    } catch (e) {
+      saveError = errorText(e);
     }
     if (startLang !== null && s.lang !== startLang && !relaunching) {
       relaunching = true;
@@ -159,6 +218,7 @@
         saveError = errorText(e);
       });
     }
+    return s;
   }
 
   function take(path: string) {
@@ -204,7 +264,7 @@
   }
 
   async function move() {
-    if (moving) return;
+    if (moving || switching) return;
     const path = dir.trim();
     moveError = '';
     if (!path) {
@@ -234,7 +294,7 @@
   }
 </script>
 
-<Dialog title="DeskPartner" busy={moving || relaunching}>
+<Dialog title="DeskPartner" busy={moving || relaunching || switching}>
   {#snippet header()}
     <h1>{t('Настройки', 'Settings')}</h1>
   {/snippet}
@@ -245,7 +305,7 @@
     <Section title={t('Язык · Language', 'Language · Язык')}>
       <Group legend={t('Язык интерфейса', 'Interface language')}>
         {#each LANG_PREFS as l}
-          <Radio name="lang" value={l} bind:group={settings.lang} disabled={!loaded || moving || relaunching}>
+          <Radio name="lang" value={l} bind:group={settings.lang} disabled={!loaded || moving || relaunching || switching}>
             {LANG_NAMES[l] || t('Как в Windows', 'Same as Windows')}
           </Radio>
         {/each}
@@ -257,17 +317,57 @@
       </Hint>
     </Section>
 
+    <Section title={t('Выбор питомца', 'Choose a pet')} rule>
+      <div class="pet-tabs" role="tablist" aria-label={t('Категории питомцев', 'Pet categories')}>
+        <Button bind:el={catTab} id="pets-tab" role="tab" onkeydown={tabKeys} aria-controls="pets-panel" aria-selected={petTab === 'cat'}
+          tabindex={petTab === 'cat' ? 0 : -1} variant={petTab === 'cat' ? 'primary' : 'secondary'} onclick={() => (petTab = 'cat')}>
+          {t('Питомцы', 'Pets')}
+        </Button>
+        <Button bind:el={pennyTab} id="special-tab" role="tab" onkeydown={tabKeys} aria-controls="special-panel" aria-selected={petTab === 'penny'}
+          tabindex={petTab === 'penny' ? 0 : -1} variant={petTab === 'penny' ? 'primary' : 'secondary'} onclick={() => (petTab = 'penny')}>
+          {t('Особенные', 'Special')}
+        </Button>
+      </div>
+
+      <div id="pets-panel" role="tabpanel" aria-labelledby="pets-tab" hidden={petTab !== 'cat'}>
+        <div class="pet-card">
+          <BreedPreview breed={settings.breed} />
+          <div class="pet-copy"><strong>{t('Кошка', 'Cat')}</strong></div>
+          <Button onclick={() => selectPet('cat')} disabled={!loaded || moving || relaunching || switching || settings.pet === 'cat'}>
+            {settings.pet === 'cat' ? t('Выбрана', 'Selected') : t('Выбрать', 'Choose')}
+          </Button>
+        </div>
+      </div>
+
+      <div id="special-panel" role="tabpanel" aria-labelledby="special-tab" hidden={petTab !== 'penny'}>
+        <div class="pet-card">
+          <PennyPreview />
+          <div class="pet-copy">
+            <strong>{t('Пенни', 'Penny')}</strong>
+            <span>{t('В память о Пенни', 'In memory of Penny')}</span>
+            <span>{t('Автор', 'By')} <Button variant="link" onclick={() => invoke('open_link', { url: 'https://github.com/makedev102/DeskRat' }).catch(console.error)}>makedev102 · DeskRat</Button></span>
+          </div>
+          <Button onclick={() => selectPet('penny')} disabled={!loaded || moving || relaunching || switching || settings.pet === 'penny'}>
+            {settings.pet === 'penny' ? t('Выбрана', 'Selected') : t('Выбрать', 'Choose')}
+          </Button>
+        </div>
+      </div>
+      {#if import.meta.env.DEV && settings.pet === 'penny'}<PennyDev />{/if}
+    </Section>
+
     <Section title={t('Питомец и темы', 'Pet and topics')} rule>
-      <SettingsFields bind:settings part="pet" disabled={!loaded || moving} />
-      <FormSlider bind:form={settings.form} disabled={!loaded || moving} />
-      <Group legend={t(`Масштаб питомца и предметов · ${settings.spriteScale}%`, `Pet and item size · ${settings.spriteScale}%`)}>
-        <Slider bind:value={settings.spriteScale} min={50} max={150} step={25} disabled={!loaded || moving}
-          aria-label={t('Масштаб питомца и предметов', 'Pet and item size')} />
-      </Group>
+      <SettingsFields bind:settings part="pet" disabled={!loaded || moving || switching} onedit={changed} />
+      {#if settings.pet === 'cat'}
+        <FormSlider bind:form={settings.form} disabled={!loaded || moving || switching} />
+        <Group legend={t(`Масштаб питомца и предметов · ${settings.spriteScale}%`, `Pet and item size · ${settings.spriteScale}%`)}>
+          <Slider bind:value={settings.spriteScale} min={50} max={150} step={25} disabled={!loaded || moving || switching}
+            aria-label={t('Масштаб питомца и предметов', 'Pet and item size')} />
+        </Group>
+      {/if}
     </Section>
 
     <Section title={t('Главные галочки', 'Main switches')} rule>
-      <SettingsFields bind:settings part="toggles" disabled={!loaded || moving} />
+      <SettingsFields bind:settings part="toggles" disabled={!loaded || moving || switching} />
     </Section>
   </div>
 
@@ -353,12 +453,40 @@
 
   {#snippet footer()}
     <span class="saved" role="status">
-      {saved ? t('Сохранено.', 'Saved.') : t('Изменения сохраняются сразу.', 'Changes are saved right away.')}
+      {#if switching}
+        {t('Переключаем питомца…', 'Switching pets…')}
+      {:else}
+        {saved ? t('Сохранено.', 'Saved.') : t('Изменения сохраняются сразу.', 'Changes are saved right away.')}
+      {/if}
     </span>
   {/snippet}
 </Dialog>
 
 <style>
+  .pet-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-s3);
+    padding: 0 0 var(--ui-s3) var(--ui-b);
+  }
+  .pet-card {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-s3);
+    border: var(--ui-b) solid var(--ui-line);
+    background: var(--ui-card);
+    padding: var(--ui-s2) var(--ui-s3);
+  }
+  .pet-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pet-copy span {
+    font-size: 12px;
+    color: var(--ui-muted);
+  }
   .saved {
     color: var(--ui-muted);
   }
